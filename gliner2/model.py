@@ -712,7 +712,7 @@ class Extractor(PreTrainedModel):
             return hf_hub_download(repo, filename)
 
         config_path = download_or_local(repo_or_dir, "config.json")
-        config = cls.config_class.from_pretrained(config_path)
+        config = cls.config_class.from_pretrained(config_path, **kwargs)
 
         encoder_config_path = download_or_local(repo_or_dir, "encoder_config/config.json")
         encoder_config = AutoConfig.from_pretrained(encoder_config_path)
