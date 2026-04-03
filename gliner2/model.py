@@ -428,7 +428,12 @@ class Extractor(PreTrainedModel):
                 # Collect for count loss (skip entities)
                 if task_type != "entities":
                     all_counts.append(min(structure[0], 19))
-                    all_p_embs.append(schema_emb[0])
+                    # Use mean-pooled passage token embeddings instead of the
+                    # schema [P] token. The [P] token is schema-identity-only
+                    # and does not vary per passage, causing count_pred to
+                    # collapse to the training mode (count=1) regardless of
+                    # how many mentions the passage actually contains.
+                    all_p_embs.append(token_embeddings.mean(dim=0))
 
         # Count loss
         if all_counts and all_p_embs:

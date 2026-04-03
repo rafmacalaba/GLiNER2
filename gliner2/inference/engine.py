@@ -754,7 +754,8 @@ class GLiNER2(Extractor):
                     results, schema_name, task_type, embs, span_info,
                     schema_tokens, text_tokens, text_len, original_text,
                     start_mapping, end_mapping, threshold, metadata,
-                    cls_fields, include_confidence, include_spans
+                    cls_fields, include_confidence, include_spans,
+                    token_embs=token_embs
                 )
 
         return results
@@ -816,7 +817,8 @@ class GLiNER2(Extractor):
         metadata: Dict,
         cls_fields: Dict,
         include_confidence: bool,
-        include_spans: bool
+        include_spans: bool,
+        token_embs: Optional[torch.Tensor] = None
     ):
         """Extract span-based results."""
         # Get field names
@@ -829,8 +831,18 @@ class GLiNER2(Extractor):
             results[schema_name] = [] if schema_name == "entities" else {}
             return
 
-        # Predict count
-        count_logits = self.count_pred(embs[0].unsqueeze(0))
+        # Predict count using mean-pooled passage token embeddings when
+        # available. The [P] schema token (embs[0]) is passage-blind: it
+        # encodes schema identity only, not passage content, so count_pred
+        # trained on it collapses to the training mode (count=1). Mean-pooling
+        # the text token embeddings gives a passage-aware representation that
+        # can actually vary by mention count.
+        if token_embs is not None and token_embs.numel() > 0:
+            count_input = token_embs.mean(dim=0).unsqueeze(0)
+        else:
+            # Fallback: use [P] token if token_embs not provided
+            count_input = embs[0].unsqueeze(0)
+        count_logits = self.count_pred(count_input)
         pred_count = int(count_logits.argmax(dim=1).item())
 
         if pred_count <= 0 or span_info is None:
