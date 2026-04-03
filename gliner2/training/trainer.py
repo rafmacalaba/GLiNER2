@@ -227,6 +227,11 @@ class TrainingConfig:
     lora_dropout: float = 0.0
     lora_target_modules: List[str] = field(default_factory=lambda: ["encoder", "span_rep", "classifier", "count_embed", "count_pred"])
     save_adapter_only: bool = True  # Only applies when use_lora=True
+    # Scale factor applied to count_loss before adding to total_loss.
+    # struct_loss dominates by ~100x (span scores vs one categorical XE),
+    # so count_pred receives negligible gradient at weight=1.0.
+    # Recommended range: 5–20 when passage-aware fix is active.
+    count_loss_weight: float = 1.0
 
     def __post_init__(self):
         if self.fp16 and self.bf16:
@@ -547,6 +552,14 @@ class GLiNER2Trainer:
         
         # LoRA state
         self.lora_layers = {}
+
+        # Wire count_loss_weight from TrainingConfig into model.config.
+        # This must happen before _setup_lora so the weight is respected
+        # throughout training regardless of LoRA mode.
+        if hasattr(self.model, 'config') and hasattr(self.model.config, 'count_loss_weight'):
+            self.model.config.count_loss_weight = self.config.count_loss_weight
+            logger.info(f"count_loss_weight set to {self.config.count_loss_weight}")
+
         self._setup_lora()
 
     def _setup_seed(self):

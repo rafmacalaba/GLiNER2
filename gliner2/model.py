@@ -44,6 +44,7 @@ class ExtractorConfig(PretrainedConfig):
             counting_layer: str = "count_lstm",
             token_pooling: str = "first",
             max_len: int = None,
+            count_loss_weight: float = 1.0,
             **kwargs
     ):
         super().__init__(**kwargs)
@@ -52,6 +53,11 @@ class ExtractorConfig(PretrainedConfig):
         self.counting_layer = counting_layer
         self.token_pooling = token_pooling
         self.max_len = max_len
+        # Scale factor applied to count_loss before adding to total_loss.
+        # struct_loss dominates by ~100x (hundreds of span scores vs one
+        # cross-entropy), so count_pred receives negligible gradient without
+        # upweighting. Range 5–20 recommended when passage-aware fix is active.
+        self.count_loss_weight = count_loss_weight
 
 
 class Extractor(PreTrainedModel):
@@ -293,10 +299,13 @@ class Extractor(PreTrainedModel):
             return result
 
         # Aggregate losses
+        # count_loss_weight compensates for the ~100x gradient magnitude gap
+        # between struct_loss and count_loss (hundreds of binary XE vs one
+        # categorical XE). Default 1.0 = original behavior.
         total_cls = torch.stack(cls_losses).sum()
         total_struct = torch.stack(struct_losses).sum()
         total_count = torch.stack(count_losses).sum()
-        total_loss = total_cls + total_struct + total_count
+        total_loss = total_cls + total_struct + (total_count * self.config.count_loss_weight)
 
         result = {
             "total_loss": total_loss,
