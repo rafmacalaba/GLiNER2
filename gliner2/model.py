@@ -53,10 +53,6 @@ class ExtractorConfig(PretrainedConfig):
         self.counting_layer = counting_layer
         self.token_pooling = token_pooling
         self.max_len = max_len
-        # Scale factor applied to count_loss before adding to total_loss.
-        # struct_loss dominates by ~100x (hundreds of span scores vs one
-        # cross-entropy), so count_pred receives negligible gradient without
-        # upweighting. Range 5–20 recommended when passage-aware fix is active.
         self.count_loss_weight = count_loss_weight
 
 
@@ -156,6 +152,8 @@ class Extractor(PreTrainedModel):
         print(f"Encoder model      : {config.model_name}")
         print(f"Counting layer     : {config.counting_layer}")
         print(f"Token pooling      : {config.token_pooling}")
+        print(f"Count loss weight  : {config.count_loss_weight}")
+
         print("=" * 60)
 
     @staticmethod
@@ -299,13 +297,14 @@ class Extractor(PreTrainedModel):
             return result
 
         # Aggregate losses
-        # count_loss_weight compensates for the ~100x gradient magnitude gap
-        # between struct_loss and count_loss (hundreds of binary XE vs one
-        # categorical XE). Default 1.0 = original behavior.
         total_cls = torch.stack(cls_losses).sum()
         total_struct = torch.stack(struct_losses).sum()
         total_count = torch.stack(count_losses).sum()
-        total_loss = total_cls + total_struct + (total_count * self.config.count_loss_weight)
+        # Scale count loss to compensate for its ~100-2500x smaller gradient magnitude
+        # relative to struct_loss (which sums over all spans x fields x instances).
+        # Set config.count_loss_weight > 1.0 to increase recall of multi-mention passages.
+        w = getattr(self.config, "count_loss_weight", 1.0)
+        total_loss = total_cls + total_struct + w * total_count
 
         result = {
             "total_loss": total_loss,
