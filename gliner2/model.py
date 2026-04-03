@@ -945,3 +945,11 @@ class Extractor(PreTrainedModel):
         save_file(self.state_dict(), model_path)
 
         self.processor.tokenizer.save_pretrained(save_directory)
+
+
+# Register with the HuggingFace AutoModel registry so that
+# GLiNER2.from_pretrained() does not produce the warning:
+#   "You are using a model of type extractor to instantiate a model of type ."
+# The config's model_type = "extractor" must match the string passed to register().
+AutoConfig.register("extractor", ExtractorConfig)
+AutoModel.register(ExtractorConfig, Extractor)
