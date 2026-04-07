@@ -830,8 +830,13 @@ class GLiNER2(Extractor):
             return
 
         # Predict count
-        count_logits = self.count_pred(embs[0].unsqueeze(0))
-        pred_count = int(count_logits.argmax(dim=1).item())
+        # For entities, always use count=1 (training always sets count=1 for entities,
+        # so count_pred was never trained on entity [P] tokens and may predict 0).
+        if schema_name == "entities":
+            pred_count = 1
+        else:
+            count_logits = self.count_pred(embs[0].unsqueeze(0))
+            pred_count = int(count_logits.argmax(dim=1).item())
 
         if pred_count <= 0 or span_info is None:
             if schema_name == "entities":
